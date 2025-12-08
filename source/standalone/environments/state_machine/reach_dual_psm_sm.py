@@ -45,6 +45,7 @@ from collections.abc import Sequence
 import warp as wp
 
 from isaaclab.assets import RigidObject
+from isaaclab.envs import ManagerBasedRLEnv
 
 from isaaclab_tasks.utils.parse_cfg import parse_env_cfg
 
@@ -210,16 +211,17 @@ def main():
     )
     # create environment
     env = gym.make("Isaac-Reach-Dual-PSM-IK-Abs-v0", cfg=env_cfg)
+    # cast to the unwrapped environment for type checking
+    env_unwrapped: ManagerBasedRLEnv = env.unwrapped  # type: ignore
     # reset environment at start
     env.reset()
-    env.sim.step()
 
     # create action buffers (position + quaternion)
-    actions = torch.zeros(env.unwrapped.action_space.shape, device=env.unwrapped.device)
+    actions = torch.zeros(env.action_space.shape, device=env_unwrapped.device)
     actions[:, 3] = 1.0
 
     # create state machine
-    reach_sm = ReachSm(env_cfg.sim.dt * env_cfg.decimation, env.unwrapped.num_envs, env.unwrapped.device)
+    reach_sm = ReachSm(env_cfg.sim.dt * env_cfg.decimation, env_unwrapped.num_envs, env_unwrapped.device)
 
     while simulation_app.is_running():
         # run everything in inference mode
@@ -228,24 +230,24 @@ def main():
             dones = env.step(actions)[-2]
 
             # observations
-            robot_1: RigidObject = env.scene["robot_1"]
-            robot_2: RigidObject = env.scene["robot_2"]
+            robot_1: RigidObject = env_unwrapped.scene["robot_1"]
+            robot_2: RigidObject = env_unwrapped.scene["robot_2"]
             # -- end-effector frame
-            ee_1_frame_sensor = env.unwrapped.scene["ee_1_frame"]
-            tcp_1_rest_position = ee_1_frame_sensor.data.target_pos_w[..., 0, :].clone() - env.unwrapped.scene.env_origins
+            ee_1_frame_sensor = env_unwrapped.scene["ee_1_frame"]
+            tcp_1_rest_position = ee_1_frame_sensor.data.target_pos_w[..., 0, :].clone() - env_unwrapped.scene.env_origins
             tcp_1_rest_position_b, _ = subtract_frame_transforms(
                 robot_1.data.root_state_w[:, :3], robot_1.data.root_state_w[:, 3:7], tcp_1_rest_position
             )
             tcp_1_rest_orientation = ee_1_frame_sensor.data.target_quat_w[..., 0, :].clone()
-            ee_2_frame_sensor = env.unwrapped.scene["ee_2_frame"]
-            tcp_2_rest_position = ee_2_frame_sensor.data.target_pos_w[..., 0, :].clone() - env.unwrapped.scene.env_origins
+            ee_2_frame_sensor = env_unwrapped.scene["ee_2_frame"]
+            tcp_2_rest_position = ee_2_frame_sensor.data.target_pos_w[..., 0, :].clone() - env_unwrapped.scene.env_origins
             tcp_2_rest_position_b, _ = subtract_frame_transforms(
                 robot_2.data.root_state_w[:, :3], robot_2.data.root_state_w[:, 3:7], tcp_2_rest_position
             )
             tcp_2_rest_orientation = ee_2_frame_sensor.data.target_quat_w[..., 0, :].clone()
             # -- target end-effector frame
-            desired_pose_1 = env.unwrapped.command_manager.get_command("ee_1_pose")
-            desired_pose_2 = env.unwrapped.command_manager.get_command("ee_2_pose")
+            desired_pose_1 = env_unwrapped.command_manager.get_command("ee_1_pose")
+            desired_pose_2 = env_unwrapped.command_manager.get_command("ee_2_pose")
 
             # advance state machine
             actions = reach_sm.compute(

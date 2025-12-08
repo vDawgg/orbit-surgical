@@ -45,6 +45,7 @@ from collections.abc import Sequence
 import warp as wp
 
 from isaaclab.assets import RigidObject
+from isaaclab.envs import ManagerBasedRLEnv
 
 from isaaclab_tasks.utils.parse_cfg import parse_env_cfg
 
@@ -189,16 +190,17 @@ def main():
     )
     # create environment
     env = gym.make("Isaac-Reach-STAR-IK-Abs-v0", cfg=env_cfg)
+    # cast to the unwrapped environment for type checking
+    env_unwrapped: ManagerBasedRLEnv = env.unwrapped  # type: ignore
     # reset environment at start
     env.reset()
-    env.sim.step()
 
     # create action buffers (position + quaternion)
-    actions = torch.zeros(env.unwrapped.action_space.shape, device=env.unwrapped.device)
+    actions = torch.zeros(env.action_space.shape, device=env_unwrapped.device)
     actions[:, 3] = 1.0
 
     # create state machine
-    reach_sm = ReachSm(env_cfg.sim.dt * env_cfg.decimation, env.unwrapped.num_envs, env.unwrapped.device)
+    reach_sm = ReachSm(env_cfg.sim.dt * env_cfg.decimation, env_unwrapped.num_envs, env_unwrapped.device)
 
     while simulation_app.is_running():
         # run everything in inference mode
@@ -207,16 +209,16 @@ def main():
             dones = env.step(actions)[-2]
 
             # observations
-            robot: RigidObject = env.scene["robot"]
+            robot: RigidObject = env_unwrapped.scene["robot"]
             # -- end-effector frame
-            ee_frame_sensor = env.unwrapped.scene["ee_frame"]
-            tcp_rest_position = ee_frame_sensor.data.target_pos_w[..., 0, :].clone() - env.unwrapped.scene.env_origins
+            ee_frame_sensor = env_unwrapped.scene["ee_frame"]
+            tcp_rest_position = ee_frame_sensor.data.target_pos_w[..., 0, :].clone() - env_unwrapped.scene.env_origins
             tcp_rest_position_b, _ = subtract_frame_transforms(
                 robot.data.root_state_w[:, :3], robot.data.root_state_w[:, 3:7], tcp_rest_position
             )
             tcp_rest_orientation = ee_frame_sensor.data.target_quat_w[..., 0, :].clone()
             # -- target end-effector frame
-            desired_pose = env.unwrapped.command_manager.get_command("ee_pose")
+            desired_pose = env_unwrapped.command_manager.get_command("ee_pose")
 
             # advance state machine
             actions = reach_sm.compute(torch.cat([tcp_rest_position_b, tcp_rest_orientation], dim=-1), desired_pose)

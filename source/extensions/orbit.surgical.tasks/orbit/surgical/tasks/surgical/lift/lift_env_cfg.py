@@ -220,7 +220,7 @@ class LiftEnvCfg(ManagerBasedRLEnvCfg):
         # general settings
         self.decimation = 4
         self.sim.render_interval = self.decimation
-        self.episode_length_s = 2.0
+        self.episode_length_s = 5.0  # Increased from 2.0s to allow state machine to complete (needs 4.7s)
         # simulation settings
         self.sim.dt = 1.0 / 200.0
         self.viewer.eye = (0.2, 0.2, 0.1)
